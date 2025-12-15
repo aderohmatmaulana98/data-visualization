@@ -1,149 +1,286 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="id" class="scroll-smooth">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dashboard Analisis Lalu Lintas</title>
+    <title>Dashboard Analisis Lalu Lintas Modern</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-        body { font-family: 'Inter', sans-serif; }
-        .card-hover { transition: transform 0.3s ease, box-shadow 0.3s ease; }
-        .card-hover:hover { transform: translateY(-8px); box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1); }
-        #map-container iframe { width: 100%; height: 100%; border: none; border-radius: 0.75rem; }
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+        
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: #f8fafc; /* bg-slate-50 */
+            color: #334155; /* text-slate-700 */
+        }
+
+        .card { 
+            background-color: rgba(255, 255, 255, 0.8);
+            backdrop-filter: blur(10px) saturate(150%); 
+            border: 1px solid rgba(0, 0, 0, 0.05);
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+        .card:hover { 
+            transform: translateY(-8px); 
+            box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+        }
+        
+        #map-container iframe { 
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            border: none; border-radius: 0.75rem; 
+        }
+
+        .chart-container { position: relative; height: 400px; width: 100%; }
+
+        select {
+            -webkit-appearance: none; -moz-appearance: none; appearance: none;
+            background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
+            background-position: right 0.5rem center; background-repeat: no-repeat; background-size: 1.5em 1.5em;
+            padding-right: 2.5rem;
+        }
     </style>
 </head>
-<body class="bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-200">
-    <div id="app" class="container mx-auto p-4 sm:p-6 lg:p-8">
-        
-        <header class="text-center mb-10">
-            <h1 class="text-4xl sm:text-5xl lg:text-6xl font-extrabold text-slate-900 dark:text-white">Dashboard Analisis Lalu Lintas</h1>
-            <p class="mt-4 text-lg text-slate-600 dark:text-slate-400 max-w-3xl mx-auto">Memanfaatkan data untuk mengungkap wawasan tentang kondisi lalu lintas, keselamatan, dan efisiensi.</p>
+<body>
+    <div id="app">
+        <header class="sticky top-0 z-50 bg-white/80 backdrop-blur-lg shadow-sm">
+            <div class="container mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex justify-between items-center h-16">
+                    <div class="flex items-center space-x-2">
+                        <i class="fas fa-car-burst text-2xl text-blue-600"></i>
+                        <h1 class="text-xl font-bold text-slate-900">Traffic<span class="text-blue-500">Analytics</span></h1>
+                    </div>
+                </div>
+            </div>
         </header>
 
-        <section class="mb-16">
-            <h2 class="text-3xl font-bold text-slate-900 dark:text-white mb-6">Analisis Statistik</h2>
-            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-                <div v-for="plot in plots" :key="plot.key" class="card-hover bg-white dark:bg-slate-800 rounded-2xl shadow-lg overflow-hidden">
-                    <div class="p-6">
-                        <h3 class="text-xl font-bold text-slate-900 dark:text-white mb-4">{{ plot.title }}</h3>
-                        <div class="bg-slate-50 dark:bg-slate-700 p-4 rounded-xl">
-                            <img :src="plot.src" :alt="plot.title" class="rounded-lg w-full">
+        <main class="container mx-auto p-4 sm:p-6 lg:p-8">
+            <div class="text-center mb-12">
+                <h2 class="text-4xl sm:text-5xl font-extrabold text-slate-900">Dashboard Analisis Lalu Lintas</h2>
+                <p class="mt-4 text-lg text-slate-600 max-w-3xl mx-auto">Wawasan interaktif untuk keselamatan dan efisiensi lalu lintas. Jelajahi data geografis, tren waktu, dan berbagai faktor yang memengaruhi dinamika di jalan.</p>
+            </div>
+
+            <div class="grid grid-cols-12 gap-6">
+                <div class="col-span-12 lg:col-span-8 space-y-6">
+                    <div class="card rounded-2xl p-2 min-h-[600px] flex flex-col">
+                         <div id="map-container" class="flex-grow relative">
+                            <div v-if="loading.map" class="absolute inset-0 flex items-center justify-center text-center bg-white/50 rounded-lg"><i class="fas fa-spinner fa-spin fa-3x text-slate-500"></i><p class="mt-4 font-semibold text-slate-600">Memuat Peta...</p></div>
+                            <div v-else-if="error.map" class="absolute inset-0 flex items-center justify-center text-center bg-red-50 rounded-lg text-red-500 px-6"><i class="fas fa-exclamation-triangle fa-3x"></i><p class="mt-4 font-bold">Gagal Memuat Peta</p><p class="text-sm">Terjadi kesalahan di server.</p></div>
+                            <iframe v-else-if="mapUrl" :src="mapUrl" title="Peta Geografis Interaktif"></iframe>
+                            <div v-else class="absolute inset-0 flex items-center justify-center text-center bg-slate-50 rounded-lg px-6"><i class="fas fa-info-circle fa-3x text-slate-500"></i><p class="mt-4 font-semibold">Tidak ada data untuk filter ini.</p></div>
                         </div>
                     </div>
                 </div>
-            </div>
-        </section>
-
-        <section>
-            <h2 class="text-3xl font-bold text-slate-900 dark:text-white mb-6">Peta Insiden dan Kondisi Lalu Lintas</h2>
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                
-                <div class="lg:col-span-1 space-y-8">
-                    <div class="bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-lg">
-                        <h3 class="text-xl font-bold mb-5 flex items-center"><i class="fas fa-filter mr-3 text-slate-500"></i>Filter Data</h3>
+                <div class="col-span-12 lg:col-span-4 space-y-6">
+                    <div class="card rounded-2xl p-6">
+                        <h3 class="font-bold text-lg mb-2 flex items-center text-slate-800"><i class="fas fa-filter mr-3 text-slate-500"></i>Filter Data Peta</h3>
+                        <p class="text-sm text-slate-500 mb-4">Gunakan filter untuk mengubah data yang ditampilkan pada peta secara interaktif.</p>
                         <div class="space-y-4">
-                            <div>
-                                <label for="road-condition" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-2">Kondisi Jalan</label>
-                                <select id="road-condition" v-model="filters.roadCondition" class="w-full p-3 border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
-                                    <option>All</option> <option>Dry</option> <option>Wet</option> <option>Icy</option> <option>Slippery</option> <option>Under Maintenance</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label for="accident-occurred" class="block text-sm font-semibold text-slate-600 dark:text-slate-300 mb-2">Terjadi Kecelakaan</label>
-                                <select id="accident-occurred" v-model="filters.accidentOccurred" class="w-full p-3 border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
-                                    <option>All</option> <option>Yes</option> <option>No</option>
-                                </select>
-                            </div>
+                            <select v-model="filters.roadCondition" @change="fetchGeoData" class="w-full p-3 border-slate-300 bg-slate-100/80 rounded-lg focus:ring-2 focus:ring-blue-500 text-slate-800">
+                                <option>All</option> <option>Dry</option> <option>Wet</option> <option>Icy</option> <option>Slippery</option> <option>Under Maintenance</option>
+                            </select>
+                            <select v-model="filters.accidentOccurred" @change="fetchGeoData" class="w-full p-3 border-slate-300 bg-slate-100/80 rounded-lg focus:ring-2 focus:ring-blue-500 text-slate-800">
+                                <option>All</option> <option>Yes</option> <option>No</option>
+                            </select>
                         </div>
                     </div>
-
-                    <div class="bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-lg">
-                        <h3 class="text-xl font-bold mb-5 flex items-center"><i class="fas fa-chart-line mr-3 text-slate-500"></i>Ringkasan Data</h3>
-                        <div v-if="stats && !loading" class="space-y-4">
-                            <div class="flex justify-between items-center p-4 bg-slate-50 dark:bg-slate-700 rounded-lg"><span class="font-semibold">Total Titik Data</span><span class="text-xl font-bold text-blue-500 dark:text-blue-400">{{ stats.total_records }}</span></div>
-                            <div class="flex justify-between items-center p-4 bg-slate-50 dark:bg-slate-700 rounded-lg"><span class="font-semibold">Jumlah Kecelakaan</span><span class="text-xl font-bold text-red-500 dark:text-red-400">{{ stats.accident_count }}</span></div>
-                            <div class="flex justify-between items-center p-4 bg-slate-50 dark:bg-slate-700 rounded-lg"><span class="font-semibold">Kecepatan Rata-rata</span><span class="text-xl font-bold text-green-500 dark:text-green-400">{{ stats.avg_speed }} km/j</span></div>
-                            <div class="flex justify-between items-center p-4 bg-slate-50 dark:bg-slate-700 rounded-lg"><span class="font-semibold">Kendaraan Dominan</span><span class="text-xl font-bold text-purple-500 dark:text-purple-400">{{ stats.most_common_vehicle }}</span></div>
+                    <div class="card rounded-2xl p-6">
+                        <h3 class="font-bold text-lg mb-2 flex items-center text-slate-800"><i class="fas fa-chart-line mr-3 text-slate-500"></i>Statistik Utama</h3>
+                        <p class="text-sm text-slate-500 mb-4">Ringkasan data yang ditampilkan pada peta, diperbarui sesuai dengan filter yang Anda pilih.</p>
+                        <div v-if="stats && !loading.map" class="space-y-3">
+                            <div class="flex justify-between items-center p-3 bg-slate-100/70 rounded-lg"><span class="font-semibold text-sm text-slate-600">Total Titik Data</span><span class="font-bold text-blue-500">{{ stats.total_records }}</span></div>
+                            <div class="flex justify-between items-center p-3 bg-slate-100/70 rounded-lg"><span class="font-semibold text-sm text-slate-600">Jumlah Kecelakaan</span><span class="font-bold text-red-500">{{ stats.accident_count }}</span></div>
+                            <div class="flex justify-between items-center p-3 bg-slate-100/70 rounded-lg"><span class="font-semibold text-sm text-slate-600">Kecepatan Rata-rata</span><span class="font-bold text-green-500">{{ stats.avg_speed }} km/j</span></div>
+                            <div class="flex justify-between items-center p-3 bg-slate-100/70 rounded-lg"><span class="font-semibold text-sm text-slate-600">Kendaraan Dominan</span><span class="font-bold text-purple-500">{{ stats.most_common_vehicle }}</span></div>
                         </div>
-                        <div v-else class="text-center text-slate-500 dark:text-slate-400 py-4">Memuat statistik...</div>
-                    </div>
-                </div>
-
-                <div id="map-container" class="lg:col-span-2 bg-white dark:bg-slate-800 p-2 rounded-2xl shadow-lg min-h-[600px] flex items-center justify-center">
-                    <div v-if="loading" class="text-center">
-                        <i class="fas fa-spinner fa-spin fa-3x text-slate-500"></i>
-                        <p class="mt-4 font-semibold text-slate-600 dark:text-slate-400">Memuat Peta...</p>
-                    </div>
-                    <div v-else-if="error" class="text-center text-red-500 px-6">
-                        <i class="fas fa-exclamation-triangle fa-3x"></i>
-                        <p class="mt-4 font-bold text-lg">Gagal Memuat Peta</p>
-                        <p class="text-sm text-slate-600 dark:text-slate-400">Terjadi kesalahan di server saat membuat peta. Silakan periksa log server untuk detailnya.</p>
-                    </div>
-                    <iframe v-else-if="mapUrl" :src="mapUrl" class="w-full h-full" title="Peta Geografis Interaktif"></iframe>
-                    <div v-else class="text-center px-6">
-                        <i class="fas fa-info-circle fa-3x text-slate-500"></i>
-                        <p class="mt-4 font-semibold text-slate-600 dark:text-slate-400">Tidak ada data untuk ditampilkan pada peta dengan filter yang dipilih.</p>
+                         <div v-else class="text-center text-slate-500 py-4">Memuat...</div>
                     </div>
                 </div>
             </div>
-        </section>
+
+            <section class="mt-6 space-y-6">
+                <div class="card rounded-2xl p-6">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4">
+                        <div>
+                            <h3 class="text-xl font-bold mb-1 text-slate-900">Tren Kecelakaan Dinamis</h3>
+                            <p class="text-sm text-slate-500">Gunakan filter untuk melihat tren per tahun atau per bulan.</p>
+                        </div>
+                        <div class="flex space-x-2 mt-4 sm:mt-0">
+                            <select v-model="trendFilters.year" class="p-2 border-slate-300 bg-slate-100/80 rounded-lg focus:ring-2 focus:ring-blue-500 text-slate-800">
+                                <option value="All">Semua Tahun</option>
+                                <option v-for="year in trendFilterOptions.years" :key="year" :value="year">{{ year }}</option>
+                            </select>
+                            <select v-model="trendFilters.month" class="p-2 border-slate-300 bg-slate-100/80 rounded-lg focus:ring-2 focus:ring-blue-500 text-slate-800" :disabled="trendFilters.year === 'All'">
+                                <option value="All">Semua Bulan</option>
+                                <option v-for="m in 12" :key="m" :value="m">{{ new Date(0, m-1).toLocaleString('id', { month: 'long' }) }}</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="chart-container"><canvas id="monthlyAccidentTrendChart"></canvas></div>
+                </div>
+                
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div class="card rounded-2xl p-6">
+                         <h3 class="text-xl font-bold mb-1 text-slate-900">Distribusi Tipe Kendaraan</h3>
+                        <p class="text-sm text-slate-500 mb-4">Perbandingan proporsi berbagai tipe kendaraan yang tercatat dalam dataset.</p>
+                        <div class="chart-container"><canvas id="vehicleDistributionChart"></canvas></div>
+                    </div>
+                    <div class="card rounded-2xl p-6">
+                        <h3 class="text-xl font-bold mb-1 text-slate-900">Distribusi Kecepatan Rata-rata</h3>
+                        <p class="text-sm text-slate-500 mb-4">Frekuensi pengamatan untuk setiap rentang kecepatan, menunjukkan seberapa cepat kendaraan umumnya bergerak.</p>
+                        <div class="chart-container"><canvas id="avgSpeedDistributionChart"></canvas></div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div class="card rounded-2xl p-6">
+                        <h3 class="text-xl font-bold mb-1 text-slate-900">Kecelakaan berdasarkan Kondisi Jalan</h3>
+                        <p class="text-sm text-slate-500 mb-4">Mengungkap korelasi antara kondisi permukaan jalan dengan jumlah kecelakaan. Sangat penting untuk analisis keselamatan.</p>
+                        <div class="chart-container"><canvas id="accidentsByRoadConditionChart"></canvas></div>
+                    </div>
+                    <div class="card rounded-2xl p-6">
+                        <h3 class="text-xl font-bold mb-1 text-slate-900">Kecelakaan berdasarkan Tipe Kendaraan</h3>
+                        <p class="text-sm text-slate-500 mb-4">Tipe kendaraan yang paling sering terlibat dalam kecelakaan.</p>
+                        <div class="chart-container"><canvas id="accidentsByVehicleTypeChart"></canvas></div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div class="card rounded-2xl p-6">
+                        <h3 class="text-xl font-bold mb-1 text-slate-900">Distribusi Kecelakaan Berdasarkan Waktu</h3>
+                         <p class="text-sm text-slate-500 mb-4">Menunjukkan kapan kecelakaan paling sering terjadi, membantu perencanaan sumber daya dan patroli keselamatan.</p>
+                        <div class="chart-container"><canvas id="accidentsByTimeOfDayChart"></canvas></div>
+                    </div>
+                    <div class="card rounded-2xl p-6">
+                        <h3 class="text-xl font-bold mb-1 text-slate-900">Kecelakaan Berdasarkan Hari</h3>
+                         <p class="text-sm text-slate-500 mb-4">Menganalisis pola kecelakaan sepanjang minggu untuk menemukan hari paling rawan.</p>
+                        <div class="chart-container"><canvas id="accidentsByDayOfWeekChart"></canvas></div>
+                    </div>
+                </div>
+
+                 <div class="grid grid-cols-1 gap-6 mt-6">
+                    <div class="card rounded-2xl p-6">
+                        <h3 class="text-xl font-bold mb-1 text-slate-900">Korelasi Kecepatan vs. Jumlah Kendaraan</h3>
+                         <p class="text-sm text-slate-500 mb-4">Diagram sebar yang memvisualisasikan hubungan antara kepadatan lalu lintas dan kecepatan rata-rata.</p>
+                        <div class="chart-container"><canvas id="speedVsVehicleCountChart"></canvas></div>
+                    </div>
+                </div>
+            </section>
+        </main>
     </div>
 
     <script>
-        const { createApp, ref, reactive, watch, onMounted } = Vue
+        const { createApp, ref, reactive, watch, onMounted, computed } = Vue;
 
         createApp({
             setup() {
-                const plots = reactive([
-                    { key: 'vehicle_dist', title: 'Distribusi Tipe Kendaraan', src: '/static/plots/vehicle_type_distribution.png' },
-                    { key: 'speed_dist', title: 'Distribusi Kecepatan Rata-rata', src: '/static/plots/avg_speed_distribution.png' },
-                    { key: 'count_vs_speed', title: 'Jumlah Kendaraan vs. Kecepatan', src: '/static/plots/vehicle_count_vs_avg_speed.png' },
-                    { key: 'density_dist', title: 'Distribusi Kepadatan Lalu Lintas', src: '/static/plots/traffic_density_distribution.png' },
-                    { key: 'accident_by_condition', title: 'Kejadian Kecelakaan per Kondisi Jalan', src: '/static/plots/accident_by_road_condition.png' },
-                    { key: 'corr_heatmap', title: 'Heatmap Korelasi Fitur', src: '/static/plots/correlation_heatmap.png' }
-                ]);
-
                 const filters = reactive({ roadCondition: 'All', accidentOccurred: 'All' });
                 const mapUrl = ref(null);
                 const stats = ref(null);
-                const loading = ref(true);
-                const error = ref(null);
+                const loading = reactive({ map: true, charts: {} });
+                const error = reactive({ map: null, charts: {} });
+                const trendFilters = reactive({ year: 'All', month: 'All' });
+                const trendFilterOptions = ref({ years: [] });
+                let chartInstances = {}; 
+
+                const chartThemeOptions = computed(() => {
+                    const gridColor = 'rgba(0, 0, 0, 0.1)';
+                    const textColor = '#475569';
+                    return { gridColor, textColor };
+                });
 
                 const fetchGeoData = async () => {
-                    loading.value = true;
-                    error.value = null; // Reset error on new request
-                    const params = new URLSearchParams({ road_condition: filters.roadCondition, accident_occurred: filters.accidentOccurred });
-                    
+                    loading.map = true;
+                    error.map = null;
+                    const params = new URLSearchParams({ 
+                        road_condition: filters.roadCondition, 
+                        accident_occurred: filters.accidentOccurred,
+                    });
                     try {
                         const response = await fetch(`/geo_data?${params.toString()}`);
-                        
-                        // CRITICAL FIX: Check if the response was successful
-                        if (!response.ok) {
-                            throw new Error(`Server responded with status: ${response.status}`);
-                        }
-
+                        if (!response.ok) throw new Error(`Server error: ${response.status}`);
                         const data = await response.json();
                         stats.value = data.stats;
                         mapUrl.value = data.map_url;
                     } catch (err) {
-                        console.error("Gagal mengambil atau mem-parsing data geografis:", err);
-                        stats.value = null; 
-                        mapUrl.value = null;
-                        error.value = err.message; // Store error message to display in UI
+                        console.error("Gagal mengambil data geografis:", err);
+                        error.map = err.message;
                     } finally {
-                        loading.value = false;
+                        loading.map = false;
                     }
                 };
 
-                watch(filters, fetchGeoData);
-                onMounted(fetchGeoData);
+                const initCharts = async () => {
+                    Object.values(chartInstances).forEach(chart => chart.destroy());
+                    const createChartOptions = (extraOptions = {}) => ({
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { labels: { color: chartThemeOptions.value.textColor } } },
+                        scales: {
+                            y: { grid: { color: chartThemeOptions.value.gridColor }, ticks: { color: chartThemeOptions.value.textColor } },
+                            x: { grid: { color: chartThemeOptions.value.gridColor }, ticks: { color: chartThemeOptions.value.textColor } }
+                        },
+                        ...extraOptions,
+                    });
 
-                return { plots, filters, mapUrl, stats, loading, error };
-            }
-        }).mount('#app')
+                    const fetchDataAndCreateChart = async (chartId, url, chartConfig) => {
+                        loading.charts[chartId] = true;
+                        try {
+                            const response = await fetch(url);
+                            if (!response.ok) throw new Error('Network response was not ok');
+                            const data = await response.json();
+                            const canvas = document.getElementById(chartId);
+                            if (canvas) {
+                                chartInstances[chartId] = new Chart(canvas, chartConfig(data));
+                            }
+                        } catch (e) {
+                            console.error(`Inisialisasi chart ${chartId} gagal:`, e);
+                            error.charts[chartId] = true;
+                        } finally {
+                            loading.charts[chartId] = false;
+                        }
+                    };
+
+                    try {
+                        const filtersResponse = await fetch("/api/v1/filter_options");
+                        trendFilterOptions.value = await filtersResponse.json();
+                    } catch(e) { console.error("Gagal mengambil filter chart", e); }
+                    
+                    fetchDataAndCreateChart('monthlyAccidentTrendChart', `/api/v1/monthly_accident_trend?year=${trendFilters.year}&month=${trendFilters.month}`, data => ({ type: 'line', data: { labels: data.labels, datasets: [{ label: 'Jumlah Kecelakaan', data: data.data, fill: true, borderColor: 'rgb(239, 68, 68)', backgroundColor: 'rgba(239, 68, 68, 0.2)', tension: 0.3 }] }, options: createChartOptions() }));
+                    fetchDataAndCreateChart('vehicleDistributionChart', '/api/v1/vehicle_distribution', data => ({ type: 'doughnut', data: { labels: data.labels, datasets: [{ data: data.data, backgroundColor: ['#4338CA', '#16A34A', '#D97706', '#BE123C', '#7E22CE', '#2563EB'], borderWidth: 0 }] }, options: createChartOptions({ scales: {} }) }));
+                    fetchDataAndCreateChart('avgSpeedDistributionChart', '/api/v1/avg_speed_distribution', data => ({ type: 'bar', data: { labels: data.labels, datasets: [{ label: 'Frekuensi Kecepatan', data: data.data, backgroundColor: 'rgba(37, 99, 235, 0.6)', borderColor: 'rgba(37, 99, 235, 1)', borderWidth: 1 }] }, options: createChartOptions() }));
+                    fetchDataAndCreateChart('accidentsByRoadConditionChart', '/api/v1/accidents_by_road_condition', data => ({ type: 'bar', data: { labels: data.labels, datasets: [{ label: 'Jumlah Kecelakaan', data: data.data, backgroundColor: 'rgba(217, 119, 6, 0.6)', borderColor: 'rgba(217, 119, 6, 1)', borderWidth: 1 }] }, options: createChartOptions({ indexAxis: 'y' }) }));
+                    fetchDataAndCreateChart('accidentsByVehicleTypeChart', '/api/v1/accidents_by_vehicle_type', data => ({ type: 'bar', data: { labels: data.labels, datasets: [{ label: 'Jumlah Kecelakaan', data: data.data, backgroundColor: 'rgba(190, 24, 93, 0.6)', borderColor: 'rgba(190, 24, 93, 1)', borderWidth: 1 }] }, options: createChartOptions({ indexAxis: 'y' }) }));
+                    fetchDataAndCreateChart('accidentsByTimeOfDayChart', '/api/v1/accidents_by_time_of_day', data => ({ type: 'polarArea', data: { labels: data.labels, datasets: [{ data: data.data, backgroundColor: ['rgba(2, 132, 199, 0.6)', 'rgba(217, 119, 6, 0.6)','rgba(101, 163, 13, 0.6)','rgba(219, 39, 119, 0.6)'] }] }, options: createChartOptions({ scales: {} }) }));
+                    fetchDataAndCreateChart('speedVsVehicleCountChart', '/api/v1/speed_vs_vehicle_count', data => ({ type: 'scatter', data: { datasets: [{ label: 'Kecepatan vs. Jml Kendaraan', data: data.data, backgroundColor: 'rgba(139, 92, 246, 0.6)' }] }, options: createChartOptions({ scales: { x: { title: { display: true, text: 'Jumlah Kendaraan', color: chartThemeOptions.value.textColor } }, y: { title: { display: true, text: 'Kecepatan Rata-rata (km/j)', color: chartThemeOptions.value.textColor } } } }) }));
+                    fetchDataAndCreateChart('accidentsByDayOfWeekChart', '/api/v1/accidents_by_day_of_week', data => ({ type: 'bar', data: { labels: data.labels, datasets: [{ label: 'Jumlah Kecelakaan', data: data.data, backgroundColor: 'rgba(2, 132, 199, 0.6)', borderColor: 'rgba(2, 132, 199, 1)', borderWidth: 1 }] }, options: createChartOptions() }));
+                };
+
+                watch(trendFilters, async () => {
+                    const params = new URLSearchParams({ year: trendFilters.year, month: trendFilters.month });
+                     try {
+                        const response = await fetch(`/api/v1/monthly_accident_trend?${params.toString()}`);
+                        const data = await response.json();
+                        if (chartInstances.monthlyAccidentTrendChart) {
+                            chartInstances.monthlyAccidentTrendChart.data.labels = data.labels;
+                            chartInstances.monthlyAccidentTrendChart.data.datasets[0].data = data.data;
+                            chartInstances.monthlyAccidentTrendChart.update();
+                        }
+                    } catch (e) { console.error("Gagal memperbarui chart tren:", e); }
+                });
+
+                onMounted(() => {
+                    fetchGeoData();
+                    initCharts();
+                });
+
+                return { filters, mapUrl, stats, loading, error, trendFilters, trendFilterOptions, fetchGeoData };
+            },
+        }).mount('#app');
     </script>
 </body>
 </html>

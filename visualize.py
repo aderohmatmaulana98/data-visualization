@@ -1,94 +1,164 @@
-'''
-This script generates visualizations from the transportation dataset.
-'''
+
 import pandas as pd
-import matplotlib.pyplot as plt
-import seaborn as sns
 import os
 import folium
+import numpy
+from folium.plugins import MarkerCluster
 
-def generate_visualizations():
-    '''Loads the dataset and creates and saves visualizations.'''
-    if not os.path.exists('static/plots'):
-        os.makedirs('static/plots')
+def clean_and_load_data():
+    """
+    Memuat dataset dan melakukan pembersihan yang tangguh.
+    """
+    try:
+        df = pd.read_csv('dataset/Synthetic_Transportation_Dataset_Expanded_v2.csv')
+    except FileNotFoundError:
+        print("FATAL: dataset/Synthetic_Transportation_Dataset_Expanded_v2.csv tidak ditemukan.")
+        return pd.DataFrame()
 
-    df = pd.read_csv('dataset/Synthetic_Transportation_Dataset_Expanded_v2.csv')
     df.columns = df.columns.str.strip()
+    numeric_cols = ['Latitude', 'Longitude', 'Avg_Speed(km/h)', 'Vehicle_Count', 'Temperature(C)']
+    for col in numeric_cols:
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors='coerce')
 
-    plt.style.use('seaborn-v0_8-darkgrid')
+    if 'Accident_Occurred' in df.columns:
+        df['Accident_Occurred'] = df['Accident_Occurred'].str.lower().str.strip().map({'yes': 1.0, 'no': 0.0})
 
-    # Visualizations 1-6 (No changes here)
-    plt.figure(figsize=(10, 7))
-    sns.countplot(y='Vehicle_Type', data=df, order=df['Vehicle_Type'].value_counts().index, palette='viridis')
-    plt.title('Distribution of Vehicle Type', fontsize=16, fontweight='bold')
-    plt.xlabel('Count', fontsize=12)
-    plt.ylabel('Vehicle Type', fontsize=12)
-    plt.tight_layout()
-    plt.savefig('static/plots/vehicle_type_distribution.png')
-    plt.close()
+    if 'Timestamp' in df.columns:
+        df['datetime'] = pd.to_datetime(df['Timestamp'], format='%d-%m-%Y %H:%M', errors='coerce')
 
-    plt.figure(figsize=(10, 6))
-    sns.histplot(df['Avg_Speed(km/h)'], bins=30, kde=True, color='skyblue')
-    plt.title('Distribution of Average Speed (km/h)', fontsize=16, fontweight='bold')
-    plt.xlabel('Average Speed (km/h)', fontsize=12)
-    plt.ylabel('Frequency', fontsize=12)
-    plt.tight_layout()
-    plt.savefig('static/plots/avg_speed_distribution.png')
-    plt.close()
+    df.dropna(subset=['datetime', 'Latitude', 'Longitude'], inplace=True)
+    return df
 
-    plt.figure(figsize=(10, 6))
-    sns.scatterplot(x='Vehicle_Count', y='Avg_Speed(km/h)', data=df, alpha=0.6, color='coral')
-    plt.title('Vehicle Count vs. Average Speed', fontsize=16, fontweight='bold')
-    plt.xlabel('Vehicle Count', fontsize=12)
-    plt.ylabel('Average Speed (km/h)', fontsize=12)
-    plt.tight_layout()
-    plt.savefig('static/plots/vehicle_count_vs_avg_speed.png')
-    plt.close()
+def get_filter_options():
+    """Memindai dataset untuk menemukan tahun unik untuk dropdown filter."""
+    df = clean_and_load_data()
+    if df.empty: return {'years': []}
+    years = sorted(df['datetime'].dt.year.unique().tolist())
+    return {'years': years}
 
-    plt.figure(figsize=(10, 6))
-    sns.countplot(x='Traffic_Density', data=df, order=df['Traffic_Density'].value_counts().index, palette='plasma')
-    plt.title('Distribution of Traffic Density', fontsize=16, fontweight='bold')
-    plt.xlabel('Traffic Density', fontsize=12)
-    plt.ylabel('Count', fontsize=12)
-    plt.xticks(rotation=45)
-    plt.tight_layout()
-    plt.savefig('static/plots/traffic_density_distribution.png')
-    plt.close()
+def get_vehicle_distribution_data():
+    """Menyiapkan data distribusi kendaraan untuk Chart.js."""
+    df = clean_and_load_data()
+    if df.empty: return {}
+    vehicle_counts = df['Vehicle_Type'].value_counts()
+    return {'labels': vehicle_counts.index.tolist(), 'data': vehicle_counts.values.tolist()}
 
-    plt.figure(figsize=(10, 7))
-    sns.countplot(x='Road_Condition', hue='Accident_Occurred', data=df, palette='magma')
-    plt.title('Accident Occurrence by Road Condition', fontsize=16, fontweight='bold')
-    plt.xlabel('Road Condition', fontsize=12)
-    plt.ylabel('Count', fontsize=12)
-    plt.legend(title='Accident Occurred')
-    plt.tight_layout()
-    plt.savefig('static/plots/accident_by_road_condition.png')
-    plt.close()
+def get_avg_speed_distribution_data():
+    """Menyiapkan data distribusi kecepatan rata-rata untuk Chart.js."""
+    df = clean_and_load_data()['Avg_Speed(km/h)'].dropna()
+    if df.empty: return {}
+    counts, bin_edges = numpy.histogram(df, bins=10, range=(df.min(), df.max()))
+    labels = [f'{int(bin_edges[i])}-{int(bin_edges[i+1])}' for i in range(len(bin_edges)-1)]
+    return {'labels': labels, 'data': counts.tolist()}
 
-    numerical_cols = df.select_dtypes(include=['float64', 'int64']).columns
-    corr_matrix = df[numerical_cols].corr()
-    plt.figure(figsize=(12, 10))
-    sns.heatmap(corr_matrix, annot=True, cmap='coolwarm', fmt='.2f', linewidths=.5)
-    plt.title('Correlation Heatmap of Numerical Features', fontsize=16, fontweight='bold')
-    plt.tight_layout()
-    plt.savefig('static/plots/correlation_heatmap.png')
-    plt.close()
+def get_monthly_accident_trend_data(selected_year=None, selected_month=None):
+    """
+    Menyiapkan data untuk grafik garis yang menunjukkan total kecelakaan.
+    """
+    df = clean_and_load_data()
+    accidents_df = df[df['Accident_Occurred'] == 1.0].copy()
+    if accidents_df.empty: return {'labels': [], 'data': []}
+    
+    if selected_year and selected_year != 'All':
+        accidents_df = accidents_df[accidents_df['datetime'].dt.year == int(selected_year)]
+    if selected_month and selected_month != 'All':
+        accidents_df = accidents_df[accidents_df['datetime'].dt.month == int(selected_month)]
+    if accidents_df.empty: return {'labels': [], 'data': []}
+
+    if selected_year and selected_year != 'All' and selected_month and selected_month != 'All':
+        group_key, strftime_format = 'D', '%d %b'
+    elif selected_year and selected_year != 'All':
+        group_key, strftime_format = 'M', '%B'
+    else:
+        group_key, strftime_format = 'M', '%b %Y'
+
+    accidents_df['group'] = accidents_df['datetime'].dt.to_period(group_key)
+    trend_counts = accidents_df.groupby('group').size().sort_index()
+    if trend_counts.empty: return {'labels': [], 'data': []}
+
+    return {'labels': trend_counts.index.strftime(strftime_format).tolist(), 'data': trend_counts.values.tolist()}
+
+def get_accidents_by_road_condition_data():
+    """Menghitung jumlah kecelakaan untuk setiap kondisi jalan."""
+    df = clean_and_load_data()
+    if df.empty: return {}
+    accidents_df = df[df['Accident_Occurred'] == 1.0]
+    road_condition_counts = accidents_df['Road_Condition'].value_counts().sort_values(ascending=False)
+    return {'labels': road_condition_counts.index.tolist(), 'data': road_condition_counts.values.tolist()}
+
+def get_accidents_by_time_of_day_data():
+    """Menghitung jumlah kecelakaan berdasarkan waktu (Pagi, Siang, Sore, Malam)."""
+    df = clean_and_load_data()
+    if df.empty: return {}
+    accidents_df = df[df['Accident_Occurred'] == 1.0].copy()
+    
+    bins = [0, 6, 12, 18, 24]
+    labels = ['Dini Hari', 'Pagi', 'Siang/Sore', 'Malam']
+    accidents_df['Time_of_Day'] = pd.cut(accidents_df['datetime'].dt.hour, bins=bins, labels=labels, right=False)
+    
+    time_of_day_counts = accidents_df['Time_of_Day'].value_counts()
+    return {'labels': time_of_day_counts.index.tolist(), 'data': time_of_day_counts.values.tolist()}
+
+def get_accidents_by_vehicle_type_data():
+    """Menghitung jumlah kecelakaan untuk setiap tipe kendaraan."""
+    df = clean_and_load_data()
+    if df.empty: return {}
+    accidents_df = df[df['Accident_Occurred'] == 1.0]
+    if accidents_df.empty: return {'labels': [], 'data': []}
+    
+    vehicle_type_counts = accidents_df['Vehicle_Type'].value_counts().sort_values(ascending=False)
+    
+    return {'labels': vehicle_type_counts.index.tolist(), 'data': vehicle_type_counts.values.tolist()}
+
+def get_speed_vs_vehicle_count_data():
+    """Menyiapkan data untuk scatter plot yang menunjukkan korelasi antara jumlah kendaraan dan kecepatan."""
+    df = clean_and_load_data()
+    if df.empty:
+        return {'data': []}
+    df.dropna(subset=['Vehicle_Count', 'Avg_Speed(km/h)'], inplace=True)
+    if len(df) > 1000:
+        df_sampled = df.sample(n=1000, random_state=42)
+    else:
+        df_sampled = df
+    scatter_data = [{'x': row['Vehicle_Count'], 'y': row['Avg_Speed(km/h)']} for index, row in df_sampled.iterrows()]
+    return {'data': scatter_data}
+
+def get_accidents_by_day_of_week_data():
+    """Menganalisis jumlah kecelakaan berdasarkan hari dalam seminggu."""
+    df = clean_and_load_data()
+    if df.empty or 'datetime' not in df.columns:
+        return {'labels': [], 'data': []}
+
+    accidents_df = df[df['Accident_Occurred'] == 1.0].copy()
+    if accidents_df.empty:
+        return {'labels': [], 'data': []}
+    
+    # Mendapatkan nama hari dalam bahasa Indonesia
+    days_in_indonesian = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu']
+    accidents_df['day_of_week'] = pd.Categorical(accidents_df['datetime'].dt.day_name(), categories=['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'], ordered=True)
+    
+    day_counts = accidents_df['day_of_week'].value_counts().sort_index()
+    
+    return {'labels': days_in_indonesian, 'data': day_counts.values.tolist()}
 
 def generate_geo_visualization(road_condition=None, accident_occurred=None):
-    df = pd.read_csv('dataset/Synthetic_Transportation_Dataset_Expanded_v2.csv')
-    df.columns = df.columns.str.strip()
-    
-    # Define a safe, global default center before any filtering
-    default_center = [df['Latitude'].mean(), df['Longitude'].mean()]
+    """
+    Menghasilkan peta Folium dengan clustering dan validasi data.
+    """
+    df = clean_and_load_data()
+    if df.empty:
+        return {"map_url": None, "stats": {"total_records": 0, "accident_count": 0, "avg_speed": 0, "most_common_vehicle": "N/A"}}
 
-    # Apply filters
     if road_condition and road_condition != 'All':
         df = df[df['Road_Condition'] == road_condition]
     if accident_occurred and accident_occurred != 'All':
-        accident_filter = 1 if accident_occurred == 'Yes' else 0
+        accident_filter = 1.0 if accident_occurred == 'Yes' else 0.0
         df = df[df['Accident_Occurred'] == accident_filter]
 
-    # Calculate statistics robustly
+    df = df[(df['Latitude'] >= 8) & (df['Latitude'] <= 37)]
+    df = df[(df['Longitude'] >= 68) & (df['Longitude'] <= 98)]
+
     if not df.empty:
         avg_speed_val = df['Avg_Speed(km/h)'].mean()
         stats = {
@@ -98,58 +168,38 @@ def generate_geo_visualization(road_condition=None, accident_occurred=None):
             "most_common_vehicle": df['Vehicle_Type'].mode()[0] if not df['Vehicle_Type'].mode().empty else "N/A"
         }
     else:
-        stats = {
-            "total_records": 0, "accident_count": 0, "avg_speed": 0, "most_common_vehicle": "N/A"
-        }
+        stats = {"total_records": 0, "accident_count": 0, "avg_speed": 0, "most_common_vehicle": "N/A"}
 
-    map_dir = 'static/maps'
-    if not os.path.exists(map_dir):
-        os.makedirs(map_dir)
-    
-    map_path = f'{map_dir}/geo_map.html'
-    map_url = f'/{map_path}'
+    map_dir, map_path, map_url = 'static/maps', 'static/maps/geo_map.html', '/static/maps/geo_map.html'
+    if not os.path.exists(map_dir): os.makedirs(map_dir)
 
-    # Check if there's anything to plot
-    if df.empty or df[['Latitude', 'Longitude']].isnull().all().all():
+    df_to_plot = df.dropna(subset=['Latitude', 'Longitude'])
+
+    MAX_POINTS_ON_MAP = 5000
+    if len(df_to_plot) > MAX_POINTS_ON_MAP:
+        df_to_plot = df_to_plot.sample(n=MAX_POINTS_ON_MAP, random_state=42)
+
+    if df_to_plot.empty:
         return {"map_url": None, "stats": stats}
-    else:
-        # CRITICAL FIX: Calculate map center from filtered data, but fall back to the global default
-        lat_mean = df['Latitude'].mean()
-        lon_mean = df['Longitude'].mean()
-        
-        if pd.isna(lat_mean) or pd.isna(lon_mean):
-            map_center = default_center
-        else:
-            map_center = [lat_mean, lon_mean]
+    
+    map_center = [df_to_plot['Latitude'].mean(), df_to_plot['Longitude'].mean()]
 
-        m = folium.Map(location=map_center, zoom_start=11, tiles="CartoDB Positron")
+    tile_layer = 'CartoDB positron'
+    m = folium.Map(location=map_center, zoom_start=5, tiles=tile_layer, attr="&copy; <a href='https://www.openstreetmap.org/copyright'>OpenStreetMap</a> contributors &copy; <a href='https://carto.com/attributions'>CARTO</a>")
 
-        # Limit points to prevent browser freeze
-        for idx, row in df.head(1500).iterrows():
-            # Skip rows with invalid coordinates
-            if pd.isna(row['Latitude']) or pd.isna(row['Longitude']):
-                continue
+    marker_cluster = MarkerCluster().add_to(m)
 
-            color = '#E34234' if row['Accident_Occurred'] == 1 else '#007BFF'
-            popup_html = f"""<div style='font-family: sans-serif; font-size: 13px;'>
-            <h4 style='margin:0 0 5px 0; font-weight:bold; border-bottom:1px solid #eee; padding-bottom:5px;'>Detail Titik Data</h4>
-            <p style='margin:5px 0;'><b>Kendaraan:</b> {row['Vehicle_Type']}</p>
-            <p style='margin:5px 0;'><b>Kecepatan Rata-rata:</b> {row['Avg_Speed(km/h)']} km/j</p>
-            <p style='margin:5px 0;'><b>Kondisi Jalan:</b> {row['Road_Condition']}</p>
-            <p style='margin:5px 0;'><b>Kecelakaan:</b> {'Ya' if row['Accident_Occurred'] == 1 else 'Tidak'}</p>
-            </div>"""
-            folium.CircleMarker(
-                location=[row['Latitude'], row['Longitude']],
-                radius=5,
-                color=color,
-                fill=True,
-                fill_color=color,
-                fill_opacity=0.8,
-                popup=folium.Popup(popup_html, max_width=280)
-            ).add_to(m)
-        
-        m.save(map_path)
-        return {"map_url": map_url, "stats": stats}
-
-if __name__ == '__main__':
-    generate_visualizations()
+    for _, row in df_to_plot.iterrows():
+        color = '#E34234' if row['Accident_Occurred'] == 1.0 else '#007BFF'
+        popup_html = f"""<b>Kendaraan:</b> {row['Vehicle_Type']}<br>
+                       <b>Kecepatan Rata-rata:</b> {row['Avg_Speed(km/h)']:.1f} km/j<br>
+                       <b>Jalan:</b> {row['Road_Condition']}<br>
+                       <b>Kecelakaan:</b> {'Ya' if row['Accident_Occurred'] == 1.0 else 'Tidak'}"""
+        folium.CircleMarker(
+            location=[row['Latitude'], row['Longitude']],
+            radius=5, color=color, fill=True, fill_color=color, fill_opacity=0.7,
+            popup=folium.Popup(popup_html, max_width=300)
+        ).add_to(marker_cluster)
+    
+    m.save(map_path)
+    return {"map_url": map_url, "stats": stats}
